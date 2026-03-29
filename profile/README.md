@@ -1383,29 +1383,18 @@ mlmodel.save('L2CSNet.mlpackage')
 - FamilyControls: Request authorization to manage user's own device (personal use, not parental control)
 - ManagedSettings: Apply ShieldConfiguration to selected apps the user chose to guard
 - Custom shield shows current top-priority task + step progress + encouraging message
-- User can dismiss with 5-second hold (friction, not punishment)
+- User can hit "1 more min" (snooze) to dismiss the shield temporarily. The system re-schedules the DeviceActivityMonitor to pop the shield exactly 1 minute later.
 
 ```swift
 struct LockInBroShield: ShieldConfigurationDataSource {
-    override func configuration(
-        shielding app: Application
-    ) -> ShieldConfiguration {
-        let topTask = TaskStore.shared.topPriority()
-        let stepProgress = TaskStore.shared.stepProgress(for: topTask)
+    override func configuration(shielding application: Application) -> ShieldConfiguration {
+        // Reads current task state from SharedDefaults App Group
         return ShieldConfiguration(
-            backgroundBlurStyle: .systemUltraThinMaterial,
-            title: .init(text: "Hey, quick check-in!", color: .accent),
-            subtitle: .init(
-                text: "Your top task: \(topTask.title)\n\(stepProgress)"
-            ),
-            primaryButtonLabel: .init(
-                text: "Back to Focus",
-                color: .white, backgroundColor: .accent
-            ),
-            secondaryButtonLabel: .init(
-                text: "Hold 5s to open anyway",
-                color: .secondary
-            )
+            backgroundBlurStyle: .systemThickMaterial,
+            title: .init(text: "Time to lock back in!", color: .white),
+            subtitle: .init(text: "You've just finished: [last], next up is [next]", color: .white),
+            primaryButtonLabel: .init(text: "Back to Focus", color: .white),
+            secondaryButtonLabel: .init(text: "1 more min", color: .systemBlue)
         )
     }
 }
@@ -1561,17 +1550,16 @@ The Live Activity stays on the iPad lock screen for the entire focus session, up
 
 ```swift
 // ActivityKit: define the Live Activity attributes
-struct FocusSessionAttributes: ActivityAttributes {
-    let sessionId: String
-    let taskTitle: String
-
-    struct ContentState: Codable, Hashable {
-        let currentStepTitle: String
-        let completedSteps: Int
-        let totalSteps: Int
-        let suggestedAppScheme: String
-        let suggestedAppName: String
+public struct FocusSessionAttributes: ActivityAttributes {
+    public struct ContentState: Codable, Hashable {
+        public var taskTitle: String
+        public var startedAt: Int
+        public var stepsCompleted: Int
+        public var stepsTotal: Int
+        public var currentStepTitle: String?
+        public var lastCompletedStepTitle: String?
     }
+    public var sessionType: String
 }
 ```
 
@@ -1865,18 +1853,12 @@ All core endpoints, schemas, services, and migrations are complete. The followin
 
 ### Remaining Gaps (Must Implement)
 
-**Gap 1: APNs push notifications (`services/push.py`)**
+**Implemented: APNs push notifications (`services/push.py`)**
 
-`send_push()` and `send_activity_update()` are stubs that only log. Need real HTTP/2 APNs calls. Required for:
-- Cross-device session handoff notifications
-- ActivityKit Live Activity start/update/dismiss on iPad
-- Smart notifications (deadline approaching, morning brief, etc.)
-
+`send_activity_update()` is fully implemented using HTTP/2 `httpx` calls to `api.push.apple.com` to deliver Live Activity updates seamlessly from the backend. 
 Requires:
 - APNs `.p8` auth key from Apple Developer account
-- `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY_PATH` env vars
-- HTTP/2 client (httpx supports this) to `api.push.apple.com`
-- Two push types: `alert` (notifications) and `liveactivity` (ActivityKit)
+- `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_AUTH_KEY_PATH` env vars
 
 **Gap 2: Device token registration endpoint**
 
